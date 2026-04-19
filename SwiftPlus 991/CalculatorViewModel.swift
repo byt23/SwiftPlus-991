@@ -8,6 +8,8 @@
 import SwiftUI
 import Combine
 
+
+
 class CalculatorViewModel: ObservableObject {
     @Published var inputDisplay = ""
     @Published var resultDisplay = "0"
@@ -17,9 +19,11 @@ class CalculatorViewModel: ObservableObject {
     @Published var isDegreeMode = true
     @Published var showGraph = false
     @Published var showConstants = false
-    
-   
     @Published var currentBase = 10
+    @Published var isExponentMode = false
+    
+    @Published var isCalcModeActive = false
+    @Published var calcXValue = ""
     
     @Published var lastAnswer = "0"
     @Published var variables: [String: String] = ["A":"0", "B":"0", "C":"0", "D":"0", "X":"0", "Y":"0", "M":"0"]
@@ -30,55 +34,65 @@ class CalculatorViewModel: ObservableObject {
     func buttonTapped(_ key: String) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         
+        if isShiftActive && key == "7" { showConstants = true; isShiftActive = false; return }
+        if isShiftActive { handleShiftInput(key); return }
+        if isAlphaActive { handleAlphaInput(key); isAlphaActive = false; return }
         
-        if isShiftActive && key == "7" {
-            showConstants = true
-            isShiftActive = false
-            return
-        }
-        
-        
-        if isShiftActive {
-            handleShiftInput(key)
-            return
-        }
-        
-        if isAlphaActive {
-            handleAlphaInput(key)
-            isAlphaActive = false
-            return
+        if isExponentMode {
+            let superscriptMap: [String: String] = [
+                "0":"⁰", "1":"¹", "2":"²", "3":"³", "4":"⁴",
+                "5":"⁵", "6":"⁶", "7":"⁷", "8":"⁸", "9":"⁹", "-":"⁻"
+            ]
+            if let sup = superscriptMap[key] {
+                inputDisplay += sup
+                return
+            } else if key == "RIGHT" { isExponentMode = false; return }
+            else { isExponentMode = false }
         }
         
         switch key {
-        case "AC": inputDisplay = ""; resultDisplay = "0"; isShiftActive = false; isAlphaActive = false; currentBase = 10
+        case "AC": inputDisplay = ""; resultDisplay = "0"; isShiftActive = false; isAlphaActive = false; currentBase = 10; isExponentMode = false
         case "DEL": if !inputDisplay.isEmpty { inputDisplay.removeLast() }
         case "=": calculate()
         case "SHIFT": isShiftActive.toggle(); isAlphaActive = false
         case "ALPHA": isAlphaActive.toggle(); isShiftActive = false
         case "MODE": showGraph = true
+        case "CALC":
+            if inputDisplay.contains("X") { isCalcModeActive = true }
         case "UP": navigateHistory(direction: -1)
         case "DOWN": navigateHistory(direction: 1)
         case "Ans": inputDisplay += "Ans"
-        case "sin", "cos", "tan", "log", "ln", "√": inputDisplay += "\(key)("
+        case "sin", "cos", "tan", "log", "ln", "√", "abs", "∫": inputDisplay += key
+        case "^": isExponentMode = true
         case "x²": inputDisplay += "²"
         case "x⁻¹": inputDisplay += "⁻¹"
+        case "×10ˣ": inputDisplay += "×10"; isExponentMode = true
+        case "÷": inputDisplay += "÷"
         default: inputDisplay += key
         }
     }
     
+    func executeCalcMode() {
+        variables["X"] = calcXValue.isEmpty ? "0" : calcXValue
+        calculate()
+    }
+    
     private func handleShiftInput(_ key: String) {
-       
         switch key {
-        case "x²":
-            currentBase = 10; convertResultToBase()
-        case "x^■":
-            currentBase = 16; convertResultToBase()
-        case "log":
-            currentBase = 2; convertResultToBase()
-        case "ln":
-            currentBase = 8; convertResultToBase()
-        case "MODE":
-            isDegreeMode.toggle()
+        case "x²": inputDisplay += "³"
+        case "^": currentBase = 16; convertResultToBase()
+        case "log": currentBase = 2; convertResultToBase()
+        case "ln": currentBase = 8; convertResultToBase()
+        case "MODE": isDegreeMode.toggle()
+        case "sin": inputDisplay += "asin"
+        case "cos": inputDisplay += "acos"
+        case "tan": inputDisplay += "atan"
+        case "hyp": inputDisplay += "abs"
+        case "∫": inputDisplay += "d/dx"
+        case ")": inputDisplay += ";"
+        case "(": inputDisplay += "%"
+        case "x⁻¹": inputDisplay += "!" // Faktöriyel işareti
+        case "×10ˣ": inputDisplay += "π" // YENİ: SHIFT + x10x = Pi
         default: break
         }
         isShiftActive = false
@@ -90,35 +104,34 @@ class CalculatorViewModel: ObservableObject {
         case "°'\"": inputDisplay += "B"
         case "hyp": inputDisplay += "C"
         case "sin": inputDisplay += "D"
+        case "cos": inputDisplay += "E"
+        case "tan": inputDisplay += "F"
         case ")": inputDisplay += "X"
         case "S<=>D": inputDisplay += "Y"
         case "M+": inputDisplay += "M"
+        case "∫": inputDisplay += "dx"
+        case "CALC": inputDisplay += "=" // YENİ: ALPHA + CALC = Eşittir Sembolü
+        case "×10ˣ": inputDisplay += "e" // YENİ: ALPHA + x10x = e sayısı
         default: break
         }
     }
     
-    
     func addConstant(symbol: String, value: String) {
-        
         variables[symbol] = value
         inputDisplay += symbol
     }
     
     private func calculate() {
         if inputDisplay.isEmpty { return }
-        
         let finalResult = CalculatorLogic.evaluate(inputDisplay, ansValue: lastAnswer, variables: variables, isDegree: isDegreeMode)
         resultDisplay = finalResult
-        
         if finalResult != "Syntax Error" && finalResult != "Math Error" {
             lastAnswer = finalResult
             if history.last != inputDisplay { history.append(inputDisplay) }
             historyIndex = history.count
-            
-                        if currentBase != 10 { convertResultToBase() }
+            if currentBase != 10 { convertResultToBase() }
         }
     }
-    
     
     private func convertResultToBase() {
         guard let doubleValue = Double(lastAnswer), doubleValue.truncatingRemainder(dividingBy: 1) == 0 else {
